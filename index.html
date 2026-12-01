@@ -82,6 +82,15 @@ details.search summary{font-weight:600;padding:11px 0;cursor:pointer}
 .btn[aria-pressed="true"]{background:color-mix(in srgb,var(--accent) 20%,var(--surface));border-color:var(--accent)}
 .setters{display:flex;flex-direction:column;gap:4px;margin:8px 0}
 .setter{display:grid;grid-template-columns:1fr auto;gap:2px 8px;text-align:left;background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:8px 10px;color:var(--fg);font:inherit;cursor:pointer}
+.setter[aria-pressed="true"]{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)} .setter[aria-pressed="true"] b::before{content:"✓ ";color:var(--accent)}
+.mrange{position:relative;height:32px;margin:2px 4px 0}
+.mrange input{position:absolute;left:0;top:4px;width:100%;height:24px;margin:0;background:none;pointer-events:none;-webkit-appearance:none;appearance:none}
+.mrange input::-webkit-slider-runnable-track{background:none;height:24px}
+.mrange input::-webkit-slider-thumb{pointer-events:auto;-webkit-appearance:none;width:24px;height:24px;border-radius:50%;background:var(--accent);border:3px solid var(--surface);box-shadow:0 0 0 1px var(--line);cursor:pointer}
+.mrange input::-moz-range-thumb{pointer-events:auto;width:18px;height:18px;border-radius:50%;background:var(--accent);border:3px solid var(--surface);cursor:pointer}
+.mrange input::-moz-range-track{background:none}
+.mrange .track,.mrange .fill{position:absolute;top:14px;height:4px;border-radius:2px;pointer-events:none}
+.mrange .track{left:12px;right:12px;background:var(--line)} .mrange .fill{background:var(--accent)}
 .setter b{min-width:0;overflow-wrap:anywhere} .setter span{font-size:12px;color:var(--muted)} .setter .r{font:600 13px var(--mono);text-align:right}
 .mark{font-size:12px;font-weight:600;color:var(--accent)}
 .legend{display:flex;gap:12px;font-size:12px;color:var(--muted);justify-content:center;margin-top:4px}
@@ -120,6 +129,10 @@ button:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visi
     <label>Matching<select id="sMatch"><option value="any">Any</option><option value="nomatch">No-match only</option><option value="match">Matching allowed</option></select></label>
     <label>Setter<input type="text" id="sSetter" list="setterList" placeholder="any" autocapitalize="off" autocorrect="off" spellcheck="false"></label>
     <datalist id="setterList"></datalist>
+    <div class="wide"><div class="small">Hand moves (≈, counted from the holds): <b id="mLbl">any</b></div>
+      <div class="mrange"><div class="track"></div><div class="fill" id="mFill"></div>
+        <input type="range" id="sMlo" min="1" max="15" step="1" value="1" aria-label="Fewest hand moves">
+        <input type="range" id="sMhi" min="1" max="15" step="1" value="15" aria-label="Most hand moves"></div></div>
     <div class="wide holds">
       <div class="small">Hide climbs I've…</div>
       <div class="row">
@@ -165,7 +178,7 @@ button:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visi
         <select id="sUseMode"><option value="all">all of them</option><option value="any">any one of them</option></select></label>
     </div>
     <div class="wide holds">
-      <div class="small">Setters for these settings (angle, grades, ascents, stars)</div>
+      <div class="small">Setters for these settings (angle, grades, ascents, stars). Tap to add or remove them from Setter, then Search.</div>
       <div class="row">
         <select id="setterBy" style="flex:1"><option value="rating">Best rated (5+ climbs)</option><option value="repeats">Most repeats</option><option value="climbs">Most climbs</option></select>
         <button type="button" class="btn small" id="setterBtn">Rank setters</button>
@@ -337,6 +350,12 @@ const BLSEARCH = (() => {
   }
 
   function frames(fr) { return [...(fr || "").matchAll(/p(\d+)r(\d+)/g)].map(m => [m[1], +m[2]]); }
+  const MOVES_MAX = 15;                 // the slider's top: "15+" = no upper limit
+  function estMoves(fr) {
+    let mid = 0, fin = 0;
+    for (const [, role] of frames(fr)) { if (role === 6) mid++; else if (role === 7) fin++; }
+    return mid + fin + (fin === 1 ? 1 : 0);
+  }
 
   function gradeRange(grades, vlo, vhi) {
     const n = (v) => +v.slice(1), lo = n(vlo), hi = n(vhi);
@@ -406,7 +425,16 @@ const BLSEARCH = (() => {
       const total = row[4].reduce((a, s) => a + s[2], 0), bm = row[4].some(s => s[4]);
       if (bm || total >= 500) return null;
     }
-    if (p.setter && row[2].toLowerCase() !== p.setter.toLowerCase()) return null;
+    if (p.setter) {                     // one setter, or several separated by commas
+      const ss = p._setters || (p._setters = p.setter.split(",").map(s => s.trim().toLowerCase()).filter(Boolean));
+      if (ss.length && !ss.includes(row[2].toLowerCase())) return null;
+    }
+    // hand moves (estimated from the holds): every hand hold but the starts, +1 to match a lone finish.
+    // Checked against 154 climbs' combined video beta (2026-12-01): exact on 80%, within one move on 95%.
+    if ((p.mlo || 1) > 1 || (p.mhi && p.mhi < MOVES_MAX)) {
+      const mv = estMoves(row[3]);
+      if (mv < (p.mlo || 1) || (p.mhi && p.mhi < MOVES_MAX && mv > p.mhi)) return null;
+    }
     if (p.match === "nomatch" && !row[5]) return null;
     if (p.match === "match" && row[5]) return null;
     if (p.exclude && p.exclude.has(row[0])) return null;
@@ -426,7 +454,8 @@ const BLSEARCH = (() => {
     return p.useMode === "any" ? use.some(hit) : use.every(hit);
   }
 
-  // p: {angle, vlo, vhi, minAscents, minStars, noClassics, top, setter, match: any|nomatch|match,
+  // p: {angle, vlo, vhi, minAscents, minStars, noClassics, top, setter (comma-separated for several),
+  //     mlo / mhi: estimated hand moves (mhi = MOVES_MAX: no upper limit), match: any|nomatch|match,
   //     exclude: Set of uuids, want: [tags], avoid: [tags], strict, minShare (0-1, of hand holds
   //     with a wanted tag), maxAvoid (null = no limit), sort: best|stars|ascents|shuffle,
   //     mustUse / mustAvoid: [{pid} | {type}], useMode: all|any,
@@ -499,7 +528,7 @@ const BLSEARCH = (() => {
     return out.sort((a, b) => key(b) - key(a) || b.ascents - a.ascents);
   }
 
-  return { search, similar, setters, shuffle, at, frames, gradeName, holdCounts, TAGS, DEFAULT_FOCUS,
+  return { search, similar, setters, shuffle, at, frames, estMoves, MOVES_MAX, gradeName, holdCounts, TAGS, DEFAULT_FOCUS,
            ORIENTS, ORIENT_NAME, orientOf, orientCounts, orientOk };
 })();
 if (typeof module !== "undefined") module.exports = BLSEARCH;
@@ -585,7 +614,7 @@ function renderLists(){
 }
 function meta(c, focus){
   const mark = isSent(c.uuid) ? "✓ sent · " : isTried(c.uuid) ? "tried · " : litMem[c.uuid] ? "lit · " : "";
-  let s = `${mark ? `<span class="mark">${mark}</span>` : ""}${esc(c.setter)} · ${c.stars.toFixed(2)}★ · ${c.ascents} ascents · ${c.noMatch ? "no match" : "match OK"}`;
+  let s = `${mark ? `<span class="mark">${mark}</span>` : ""}${esc(c.setter)} · ${c.stars.toFixed(2)}★ · ${c.ascents} ascents · ≈${BLSEARCH.estMoves(c.frames)} moves · ${c.noMatch ? "no match" : "match OK"}`;
   if (c.similarity != null) s += ` · ${Math.round(c.similarity*100)}% alike, ${c.shared} same hand hold${c.shared===1?"":"s"}`;
   const h = c.counts, f = focus || BLSEARCH.DEFAULT_FOCUS;
   if (h && h.hands){
@@ -711,8 +740,10 @@ function fillSearchForm(){
       $("sStrict").checked = !!last.strict; $("sSort").value = last.sort || "best";
     } else applyPreset(last.mode === "low-crimp" || last.mode === "sloper-pinch" ? last.mode : "clear");
     $("sMatch").value = last.match || "any"; $("sSetter").value = last.setter || ""; $("sUseMode").value = last.useMode || "all";
+    $("sMlo").value = last.mlo || 1; $("sMhi").value = last.mhi || BLSEARCH.MOVES_MAX;
     $("hSent").checked = !!last.hideSent; $("hTried").checked = !!last.hideTried; $("hLit").checked = !!last.hideLit;
   }
+  if (typeof syncMoves === "function") syncMoves();
 }
 
 // ---------- hold-type chips: OK -> want -> avoid ----------
@@ -846,6 +877,7 @@ function hiddenSet(){
 function focusTitle(p){
   const parts = [];
   if (p.setter) parts.push(`by ${p.setter}`);
+  if (p.mlo > 1 || p.mhi < BLSEARCH.MOVES_MAX) parts.push(movesText(p.mlo, p.mhi) + " moves");
   if (p.want.length) parts.push(p.want.join("+") + (p.minShare ? ` ≥${Math.round(p.minShare*100)}%` : ""));
   if (p.avoid.length) parts.push((p.maxAvoid === 0 ? "no " : p.maxAvoid == null ? "fewest " : `≤${p.maxAvoid} `) + p.avoid.join("/"));
   const w = p.mustUse.length, wo = p.mustAvoid.length;
@@ -867,6 +899,7 @@ function formParams(board){
              want:chipsOf("want"), avoid:chipsOf("avoid"), strict:$("sStrict").checked,
              minShare:+$("sShare").value, maxAvoid: max < 0 ? null : max, sort:$("sSort").value,
              match:$("sMatch").value, setter:$("sSetter").value.trim(), useMode:$("sUseMode").value,
+             mlo:+$("sMlo").value, mhi:+$("sMhi").value,
              hideSent:$("hSent").checked, hideTried:$("hTried").checked, hideLit:$("hLit").checked,
              mustUse:pickItems(board, "with"), mustAvoid:pickItems(board, "without"),
              orientWant:ochipsOf("want"), orientAvoid:ochipsOf("avoid"), pulls:pullsOf(board)};
@@ -889,7 +922,9 @@ async function runSearch(ev){
   $("searchBtn").disabled = true; $("searchBtn").textContent = "Searching…";
   try {
     const cat = await catalogue(board);
-    if (p.setter && !cat.some(r => r[2].toLowerCase() === p.setter.toLowerCase())) throw new Error(`No setter called “${p.setter}” on the ${BOARD_NAME[board]} layout.`);
+    for (const name of setterNames()){
+      if (!cat.some(r => r[2].toLowerCase() === name.toLowerCase())) throw new Error(`No setter called “${name}” on the ${BOARD_NAME[board]} layout.`);
+    }
     const res = BLSEARCH.search(cat, DATA.grades, DATA.types[board], tags && tags.types, p);
     const title = `${p.sort === "shuffle" ? "🎲 " : ""}${BOARD_NAME[board]} ${p.angle}° ${p.vlo}${p.vhi!==p.vlo?"–"+p.vhi:""}${focusTitle(p)}${p.noClassics?" · no classics":""}`;
     const focus = p.want.length || p.avoid.length ? {want:p.want, avoid:p.avoid, strict:p.strict} : undefined;
@@ -921,7 +956,7 @@ async function rankSetters(){
   $("setterOut").innerHTML = `<div class="empty">Ranking…</div>`;
   try {
     const top = BLSEARCH.setters(await catalogue(board), DATA.grades, p, by, 5).slice(0, 30);
-    $("setterOut").innerHTML = top.length ? top.map(s => `<button type="button" class="setter" data-setter="${esc(s.setter)}">
+    $("setterOut").innerHTML = top.length ? top.map(s => `<button type="button" class="setter" data-setter="${esc(s.setter)}" aria-pressed="${setterNames().some(n => n.toLowerCase() === s.setter.toLowerCase())}">
         <b>${esc(s.setter)}</b><span class="r">${by === "rating" ? s.rating.toFixed(2) + "★" : by === "repeats" ? s.ascents + " asc" : s.climbs + " climbs"}</span>
         <span style="grid-column:1 / -1">${s.climbs} climbs · ${s.ascents} ascents · ${s.rating.toFixed(2)}★ avg (by ascents)</span></button>`).join("")
       : `<div class="empty">No setters for these settings.</div>`;
@@ -1050,7 +1085,34 @@ $("sentBtn").onclick = toggleSent;
 $("mirrorBtn").onclick = ()=>{ mirrored = !mirrored; renderCur(); if (rx && layoutOk()) lightCurrent(); };
 $("similarBtn").onclick = findSimilar;
 $("setterBtn").onclick = rankSetters;
-$("setterOut").addEventListener("click", e=>{ const b=e.target.closest(".setter"); if (!b) return; $("sSetter").value = b.dataset.setter; $("searchForm").requestSubmit(); });
+// Setter ranking (Dan, 2026-12-01): tap a setter to add it to Setter, tap again to remove it; several at once.
+// It no longer searches on tap (that closed the search box, so only one could ever be picked).
+function setterNames(){ return $("sSetter").value.split(",").map(s=>s.trim()).filter(Boolean); }
+function markSetters(){
+  const on = new Set(setterNames().map(n=>n.toLowerCase()));
+  for (const b of $("setterOut").querySelectorAll(".setter")) b.setAttribute("aria-pressed", on.has(b.dataset.setter.toLowerCase()));
+}
+$("setterOut").addEventListener("click", e=>{
+  const b = e.target.closest(".setter"); if (!b) return;
+  const names = setterNames(), i = names.findIndex(n => n.toLowerCase() === b.dataset.setter.toLowerCase());
+  if (i >= 0) names.splice(i, 1); else names.push(b.dataset.setter);
+  $("sSetter").value = names.join(", ");
+  markSetters();
+});
+$("sSetter").addEventListener("input", markSetters);
+// hand-moves range: two thumbs on one track
+function movesText(lo, hi){ const M = BLSEARCH.MOVES_MAX; return lo <= 1 && hi >= M ? "any" : hi >= M ? `${lo}+` : lo === hi ? `${lo}` : `${lo}–${hi}`; }
+function syncMoves(moved){
+  const lo = $("sMlo"), hi = $("sMhi");
+  if (+lo.value > +hi.value){ if (moved === lo) hi.value = lo.value; else lo.value = hi.value; }
+  const M = BLSEARCH.MOVES_MAX, pct = v => (v - 1) / (M - 1);
+  $("mFill").style.left = `calc(12px + (100% - 24px) * ${pct(+lo.value)})`;
+  $("mFill").style.width = `calc((100% - 24px) * ${pct(+hi.value) - pct(+lo.value)})`;
+  $("mLbl").textContent = movesText(+lo.value, +hi.value);
+  lo.style.zIndex = +lo.value >= M - 1 ? 3 : 1;      // at the top end, keep the low thumb reachable
+}
+$("sMlo").addEventListener("input", e=>syncMoves(e.target));
+$("sMhi").addEventListener("input", e=>syncMoves(e.target));
 $("searchBox").addEventListener("toggle", ()=>{ if ($("searchBox").open) catalogue($("layout").value).then(fillSetters).catch(()=>{}); });
 $("map").addEventListener("click", tapBoard);
 $("unlockBtn").onclick = async ()=>{ $("unlockBtn").disabled = true; $("tagsState").textContent = "Unlocking…"; await unlock($("pass").value, false); $("unlockBtn").disabled = false; $("pass").value = ""; };

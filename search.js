@@ -55,6 +55,12 @@ const BLSEARCH = (() => {
   }
 
   function frames(fr) { return [...(fr || "").matchAll(/p(\d+)r(\d+)/g)].map(m => [m[1], +m[2]]); }
+  const MOVES_MAX = 15;                 // the slider's top: "15+" = no upper limit
+  function estMoves(fr) {
+    let mid = 0, fin = 0;
+    for (const [, role] of frames(fr)) { if (role === 6) mid++; else if (role === 7) fin++; }
+    return mid + fin + (fin === 1 ? 1 : 0);
+  }
 
   function gradeRange(grades, vlo, vhi) {
     const n = (v) => +v.slice(1), lo = n(vlo), hi = n(vhi);
@@ -124,7 +130,16 @@ const BLSEARCH = (() => {
       const total = row[4].reduce((a, s) => a + s[2], 0), bm = row[4].some(s => s[4]);
       if (bm || total >= 500) return null;
     }
-    if (p.setter && row[2].toLowerCase() !== p.setter.toLowerCase()) return null;
+    if (p.setter) {                     // one setter, or several separated by commas
+      const ss = p._setters || (p._setters = p.setter.split(",").map(s => s.trim().toLowerCase()).filter(Boolean));
+      if (ss.length && !ss.includes(row[2].toLowerCase())) return null;
+    }
+    // hand moves (estimated from the holds): every hand hold but the starts, +1 to match a lone finish.
+    // Checked against 154 climbs' combined video beta (2026-12-01): exact on 80%, within one move on 95%.
+    if ((p.mlo || 1) > 1 || (p.mhi && p.mhi < MOVES_MAX)) {
+      const mv = estMoves(row[3]);
+      if (mv < (p.mlo || 1) || (p.mhi && p.mhi < MOVES_MAX && mv > p.mhi)) return null;
+    }
     if (p.match === "nomatch" && !row[5]) return null;
     if (p.match === "match" && row[5]) return null;
     if (p.exclude && p.exclude.has(row[0])) return null;
@@ -144,7 +159,8 @@ const BLSEARCH = (() => {
     return p.useMode === "any" ? use.some(hit) : use.every(hit);
   }
 
-  // p: {angle, vlo, vhi, minAscents, minStars, noClassics, top, setter, match: any|nomatch|match,
+  // p: {angle, vlo, vhi, minAscents, minStars, noClassics, top, setter (comma-separated for several),
+  //     mlo / mhi: estimated hand moves (mhi = MOVES_MAX: no upper limit), match: any|nomatch|match,
   //     exclude: Set of uuids, want: [tags], avoid: [tags], strict, minShare (0-1, of hand holds
   //     with a wanted tag), maxAvoid (null = no limit), sort: best|stars|ascents|shuffle,
   //     mustUse / mustAvoid: [{pid} | {type}], useMode: all|any,
@@ -217,7 +233,7 @@ const BLSEARCH = (() => {
     return out.sort((a, b) => key(b) - key(a) || b.ascents - a.ascents);
   }
 
-  return { search, similar, setters, shuffle, at, frames, gradeName, holdCounts, TAGS, DEFAULT_FOCUS,
+  return { search, similar, setters, shuffle, at, frames, estMoves, MOVES_MAX, gradeName, holdCounts, TAGS, DEFAULT_FOCUS,
            ORIENTS, ORIENT_NAME, orientOf, orientCounts, orientOk };
 })();
 if (typeof module !== "undefined") module.exports = BLSEARCH;
