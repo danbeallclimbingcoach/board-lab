@@ -14,7 +14,7 @@ Live page: https://danbeallclimbingcoach.github.io/board-lab/
   the passphrase has been entered.
 - **Light** any climb on the board over Bluetooth, and see it on the board picture.
 
-Climb data (`catalogue-*.json`) is a snapshot taken when the page was built.
+Climb data (`catalogue-*.json`) is a snapshot taken when the page was built. `catalogue-*-12x16.json` holds the climbs set on the 12 × 16's expansion holds (they don't fit a 12 × 12); the mobile app reads them for a 12 × 16 board, this page doesn't.
 
 ## Credits and sources
 
@@ -23,7 +23,7 @@ Climb data (`catalogue-*.json`) is a snapshot taken when the page was built.
 - Hold → LED positions and role colours come from Boardsesh's generated board constants
   (`packages/board-constants`, Apache-2.0).
 - Climb names, setters, holds and stats are from the public Tension Board catalogue, via
-  Boardsesh's nightly board snapshots.
+  Boardsesh's nightly board snapshots. The 12 × 16 climbs come from the same public catalogue, read from Tension's app API.
 - Board pictures (`tb2-*-12x12.webp`) are Tension Climbing's hold renders, as used by the Tension
   app and published in Boardsesh's repository; they remain Tension's artwork.
 
