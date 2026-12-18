@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Board Lab · shared list</title>
+<meta name="robots" content="noindex">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f4f5f7,#111418);--card:light-dark(#fff,#1b2027);--ink:light-dark(#15181c,#eceef1);--mut:light-dark(#5f6670,#9aa3ad);--acc:#1f6feb}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.5 system-ui,-apple-system,sans-serif}
+main{max-width:620px;margin:auto;padding:24px 16px 40px}
+h1{font-size:32px;line-height:1.1;margin:0 0 4px}
+.mut{color:var(--mut)}
+.card{background:var(--card);border-radius:14px;padding:16px;margin:16px 0}
+ol{margin:0;padding-left:1.6em}li{margin:2px 0}
+a.btn{display:block;text-align:center;background:var(--acc);color:#fff;text-decoration:none;font-weight:600;padding:14px;border-radius:12px;min-height:48px}
+</style>
+</head>
+<body>
+<main>
+  <p class="mut" style="margin:0 0 6px">Board Lab · a shared list</p>
+  <h1 id="t">Loading…</h1>
+  <div class="mut" id="m"></div>
+  <a class="btn" id="open" href="#" style="margin-top:18px">Open in Board Lab</a>
+  <p class="mut" style="font-size:14px">Adds the list to your Board Lab lists (you'll be asked first). Board Lab is an iPhone app in testing.</p>
+  <div class="card" id="c" hidden><ol id="l"></ol></div>
+</main>
+<script>
+{
+// The list travels in this page's address after #d= (lib/share.ts in the app): nothing is sent to or kept on a server.
+const B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+const unb64 = (s) => { const b = [];
+  for (let i = 0; i < s.length; i += 4) { const c = [0,1,2,3].map((k) => B64.indexOf(s[i + k] ?? "A"));
+    const n = (c[0] << 18) | (c[1] << 12) | (Math.max(c[2], 0) << 6) | Math.max(c[3], 0);
+    b.push((n >> 16) & 255); if (i + 2 < s.length) b.push((n >> 8) & 255); if (i + 3 < s.length) b.push(n & 255); }
+  return decodeURIComponent(b.map((x) => "%" + x.toString(16).padStart(2, "0")).join("")); };
+const NAMES = { mirror: "Tension Board 2 · Mirror", spray: "Tension Board 2 · Spray", tb1: "Tension Board 1", kilter: "Kilter Board Original",
+  moon1: "MoonBoard 2010", moon2: "MoonBoard 2016", moon3: "MoonBoard 2024", moon4: "MoonBoard Masters 2017", moon5: "MoonBoard Masters 2019",
+  moon6: "Mini MoonBoard 2020", moon7: "Mini MoonBoard 2025" };
+const $ = (id) => document.getElementById(id);
+const p = (location.hash.match(/d=([A-Za-z0-9_-]+)/) || [])[1];
+let d = null; try { d = p ? JSON.parse(unb64(p)) : null; } catch { d = null; }
+if (!d || d.v !== 1 || !Array.isArray(d.u)) { $("t").textContent = "This link doesn't hold a list"; $("open").hidden = true; }
+else {
+  document.title = `${d.t} · Board Lab`;
+  $("t").textContent = d.t;
+  $("m").textContent = `${NAMES[d.b] || d.b} · ${d.a}° · ${d.u.length} climbs`;
+  $("open").href = `boardlab://import?d=${p}`;
+  if (Array.isArray(d.n)) { $("c").hidden = false; for (const n of d.n) { const li = document.createElement("li"); li.textContent = String(n); $("l").appendChild(li); } }
+}
+}
+</script>
+</body>
+</html>
